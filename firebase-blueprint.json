@@ -1,0 +1,183 @@
+{
+  "entities": {
+    "Family": {
+      "title": "Family",
+      "description": "A family group owned by a Parent Gmail account, pairing separate Child Gmail accounts via a 6-character code.",
+      "type": "object",
+      "properties": {
+        "parentUid": {
+          "type": "string",
+          "description": "Firebase UID of the Parent Gmail owner."
+        },
+        "parentEmail": {
+          "type": "string",
+          "description": "Parent Gmail email address."
+        },
+        "pairingCode": {
+          "type": "string",
+          "description": "6-character uppercase code used by Child Gmail accounts to pair with this family."
+        },
+        "lastPairedCode": {
+          "type": "string",
+          "description": "Verification code submitted by a joining Child account."
+        },
+        "pinHash": {
+          "type": "string",
+          "description": "Optional SHA-256 hex digest (64 chars or empty) of the 4-digit Parent Security PIN."
+        },
+        "memberUids": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "List of authorized family member UIDs (Parent + paired Child Gmail UIDs)."
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "parentUid",
+        "parentEmail",
+        "pairingCode",
+        "lastPairedCode",
+        "pinHash",
+        "memberUids",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PairingCode": {
+      "title": "PairingCode",
+      "description": "Exact-lookup index mapping a 6-character pairing code to a Parent family.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "familyId": { "type": "string" },
+        "parentUid": { "type": "string" },
+        "parentEmail": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "familyId", "parentUid", "parentEmail", "createdAt", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Maps each signed-in Gmail UID to its active role and linked familyId.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["PARENT", "CHILD"] },
+        "familyId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "familyId", "createdAt", "updatedAt"]
+    },
+    "ManagedDevice": {
+      "title": "ManagedDevice",
+      "description": "A device in a family group with DeviceAdmin lock state and transparent foreground permission telemetry.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "ownerEmail": { "type": "string" },
+        "deviceName": { "type": "string" },
+        "deviceRole": { "type": "string", "enum": ["CHILD", "PARENT"] },
+        "adminActive": { "type": "boolean" },
+        "lockRequested": { "type": "boolean" },
+        "lockReason": { "type": "string" },
+        "dailyScreenLimitMinutes": { "type": "integer" },
+        "cameraPermGranted": { "type": "boolean" },
+        "micPermGranted": { "type": "boolean" },
+        "checkInRequested": { "type": "boolean" },
+        "deviceOwnerActive": { "type": "boolean" },
+        "lockOnPermissionTamper": { "type": "boolean" },
+        "tamperAlertMessage": { "type": "string" },
+        "locationPermGranted": { "type": "boolean" },
+        "lastLocationLabel": { "type": "string" },
+        "screenShareActive": { "type": "boolean" },
+        "lastSeenAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "familyId",
+        "ownerUid",
+        "ownerEmail",
+        "deviceName",
+        "deviceRole",
+        "adminActive",
+        "lockRequested",
+        "lockReason",
+        "dailyScreenLimitMinutes",
+        "cameraPermGranted",
+        "micPermGranted",
+        "checkInRequested",
+        "deviceOwnerActive",
+        "lockOnPermissionTamper",
+        "tamperAlertMessage",
+        "locationPermGranted",
+        "lastLocationLabel",
+        "screenShareActive",
+        "lastSeenAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AuditEvent": {
+      "title": "AuditEvent",
+      "description": "Immutable parental control audit log entry inside a family.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string" },
+        "actorUid": { "type": "string" },
+        "deviceId": { "type": "string" },
+        "deviceName": { "type": "string" },
+        "eventType": {
+          "type": "string",
+          "enum": [
+            "LOCK_REQUESTED",
+            "LOCK_EXECUTED",
+            "ADMIN_ENABLED",
+            "ADMIN_DISABLED",
+            "CHECKIN_COMPLETED",
+            "LIMIT_UPDATED",
+            "PERMISSION_TAMPER"
+          ]
+        },
+        "summary": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "familyId",
+        "actorUid",
+        "deviceId",
+        "deviceName",
+        "eventType",
+        "summary",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/families/{familyId}": {
+      "schema": { "$ref": "#/entities/Family" },
+      "description": "Family root owned by Parent Gmail and joined by paired Child Gmail accounts."
+    },
+    "/families/{familyId}/devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/ManagedDevice" },
+      "description": "Devices belonging to the paired family."
+    },
+    "/families/{familyId}/events/{eventId}": {
+      "schema": { "$ref": "#/entities/AuditEvent" },
+      "description": "Audit logs belonging to the paired family."
+    },
+    "/pairingCodes/{code}": {
+      "schema": { "$ref": "#/entities/PairingCode" },
+      "description": "Single-code lookup table for pairing a Child Gmail account with a Parent family."
+    },
+    "/userProfiles/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Per-account profile storing linked familyId and selected panel role."
+    }
+  }
+}

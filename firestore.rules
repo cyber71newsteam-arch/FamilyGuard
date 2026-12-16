@@ -1,0 +1,342 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidPairingCode(code) {
+      return code is string && code.size() == 6 && code.matches('^[A-Z0-9]{6}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isFamilyParent(familyId) {
+      return isSignedIn() && request.auth.uid == familyId;
+    }
+
+    function isFamilyMember(familyId) {
+      return isSignedIn() && (
+        request.auth.uid == familyId ||
+        request.auth.uid in get(/databases/$(database)/documents/families/$(familyId)).data.memberUids
+      );
+    }
+
+    function isValidPinHash(hash) {
+      return hash is string && (
+        hash == '' ||
+        (hash.size() == 64 && hash.matches('^[a-f0-9]{64}$'))
+      );
+    }
+
+    function isValidFamily(data, familyId) {
+      return data.parentUid is string &&
+             data.parentUid == familyId &&
+             data.parentEmail is string &&
+             data.parentEmail.size() <= 120 &&
+             isValidPairingCode(data.pairingCode) &&
+             data.lastPairedCode is string &&
+             data.lastPairedCode.size() <= 6 &&
+             isValidPinHash(data.pinHash) &&
+             data.memberUids is list &&
+             data.memberUids.size() >= 1 &&
+             data.memberUids.size() <= 50 &&
+             data.parentUid in data.memberUids &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidPairingCodeDoc(data, code) {
+      return data.code is string &&
+             data.code == code &&
+             isValidPairingCode(data.code) &&
+             data.familyId is string &&
+             data.familyId == data.parentUid &&
+             isValidId(data.familyId) &&
+             data.parentUid is string &&
+             data.parentEmail is string &&
+             data.parentEmail.size() <= 120 &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidUserProfile(data, uid) {
+      return data.uid is string &&
+             data.uid == uid &&
+             data.email is string &&
+             data.email.size() <= 120 &&
+             data.role in ['PARENT', 'CHILD'] &&
+             data.familyId is string &&
+             isValidId(data.familyId) &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidManagedDevice(data, familyId) {
+      return data.familyId is string &&
+             data.familyId == familyId &&
+             data.ownerUid is string &&
+             isValidId(data.ownerUid) &&
+             data.ownerEmail is string &&
+             data.ownerEmail.size() <= 120 &&
+             data.deviceName is string &&
+             data.deviceName.size() >= 2 &&
+             data.deviceName.size() <= 60 &&
+             data.deviceRole in ['CHILD', 'PARENT'] &&
+             data.adminActive is bool &&
+             data.lockRequested is bool &&
+             data.lockReason is string &&
+             data.lockReason.size() <= 240 &&
+             data.dailyScreenLimitMinutes is int &&
+             data.dailyScreenLimitMinutes >= 15 &&
+             data.dailyScreenLimitMinutes <= 720 &&
+             data.cameraPermGranted is bool &&
+             data.micPermGranted is bool &&
+             data.checkInRequested is bool &&
+             data.deviceOwnerActive is bool &&
+             data.lockOnPermissionTamper is bool &&
+             data.tamperAlertMessage is string &&
+             data.tamperAlertMessage.size() <= 140 &&
+             data.locationPermGranted is bool &&
+             data.lastLocationLabel is string &&
+             data.lastLocationLabel.size() <= 120 &&
+             data.screenShareActive is bool &&
+             data.lastSeenAt is timestamp &&
+             data.lastSeenAt <= request.time &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidAuditEvent(data, familyId) {
+      return data.familyId is string &&
+             data.familyId == familyId &&
+             data.actorUid is string &&
+             data.actorUid == request.auth.uid &&
+             data.deviceId is string &&
+             isValidId(data.deviceId) &&
+             data.deviceName is string &&
+             data.deviceName.size() >= 2 &&
+             data.deviceName.size() <= 60 &&
+             data.eventType in [
+               'LOCK_REQUESTED',
+               'LOCK_EXECUTED',
+               'ADMIN_ENABLED',
+               'ADMIN_DISABLED',
+               'CHECKIN_COMPLETED',
+               'LIMIT_UPDATED',
+               'PERMISSION_TAMPER'
+             ] &&
+             data.summary is string &&
+             data.summary.size() >= 1 &&
+             data.summary.size() <= 160 &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time;
+    }
+
+    match /pairingCodes/{code} {
+      allow get: if isSignedIn() && isValidPairingCode(code);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidPairingCode(code) &&
+                       incoming().keys().hasAll([
+                         'code', 'familyId', 'parentUid', 'parentEmail', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'code', 'familyId', 'parentUid', 'parentEmail', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().parentUid == request.auth.uid &&
+                       isValidPairingCodeDoc(incoming(), code);
+
+      allow update: if isSignedIn() &&
+                       isValidPairingCode(code) &&
+                       existing().parentUid == request.auth.uid &&
+                       incoming().parentUid == existing().parentUid &&
+                       incoming().familyId == existing().familyId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidPairingCodeDoc(incoming(), code);
+
+      allow delete: if isSignedIn() && existing().parentUid == request.auth.uid;
+    }
+
+    match /userProfiles/{uid} {
+      allow get: if isOwner(uid);
+      allow list: if false;
+
+      allow create: if isOwner(uid) &&
+                       incoming().keys().hasAll([
+                         'uid', 'email', 'role', 'familyId', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'uid', 'email', 'role', 'familyId', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserProfile(incoming(), uid);
+
+      allow update: if isOwner(uid) &&
+                       isValidUserProfile(incoming(), uid) &&
+                       incoming().uid == existing().uid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'email', 'role', 'familyId', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(uid);
+    }
+
+    match /families/{familyId} {
+      allow get: if isSignedIn() && (
+        isFamilyParent(familyId) ||
+        request.auth.uid in resource.data.memberUids
+      );
+      allow list: if false;
+
+      allow create: if isFamilyParent(familyId) &&
+                       isValidId(familyId) &&
+                       incoming().keys().hasAll([
+                         'parentUid', 'parentEmail', 'pairingCode', 'lastPairedCode',
+                         'pinHash', 'memberUids', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'parentUid', 'parentEmail', 'pairingCode', 'lastPairedCode',
+                         'pinHash', 'memberUids', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidFamily(incoming(), familyId);
+
+      // Either Parent updates pinHash/pairingCode/memberUids/parentEmail,
+      // OR a Child account joins memberUids by presenting the exact matching pairingCode.
+      allow update: if isSignedIn() &&
+                       isValidFamily(incoming(), familyId) &&
+                       incoming().parentUid == existing().parentUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (
+                           isFamilyParent(familyId) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'parentEmail', 'pairingCode', 'pinHash', 'memberUids', 'updatedAt'
+                           ])
+                         ) ||
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'memberUids', 'lastPairedCode', 'updatedAt'
+                           ]) &&
+                           incoming().lastPairedCode == existing().pairingCode &&
+                           !(request.auth.uid in existing().memberUids) &&
+                           request.auth.uid in incoming().memberUids &&
+                           incoming().memberUids.hasAll(existing().memberUids) &&
+                           incoming().memberUids.size() == existing().memberUids.size() + 1
+                         )
+                       );
+
+      allow delete: if isFamilyParent(familyId);
+
+      match /devices/{deviceId} {
+        allow get: if isFamilyMember(familyId) && isValidId(deviceId);
+        allow list: if isFamilyMember(familyId);
+
+        allow create: if isFamilyMember(familyId) &&
+                         isValidId(deviceId) &&
+                         incoming().ownerUid == request.auth.uid &&
+                         (isFamilyParent(familyId) || incoming().deviceRole == 'CHILD') &&
+                         incoming().keys().hasAll([
+                           'familyId', 'ownerUid', 'ownerEmail', 'deviceName', 'deviceRole',
+                           'adminActive', 'lockRequested', 'lockReason', 'dailyScreenLimitMinutes',
+                           'cameraPermGranted', 'micPermGranted', 'checkInRequested',
+                           'deviceOwnerActive', 'lockOnPermissionTamper', 'tamperAlertMessage',
+                           'locationPermGranted', 'lastLocationLabel', 'screenShareActive',
+                           'lastSeenAt', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'familyId', 'ownerUid', 'ownerEmail', 'deviceName', 'deviceRole',
+                           'adminActive', 'lockRequested', 'lockReason', 'dailyScreenLimitMinutes',
+                           'cameraPermGranted', 'micPermGranted', 'checkInRequested',
+                           'deviceOwnerActive', 'lockOnPermissionTamper', 'tamperAlertMessage',
+                           'locationPermGranted', 'lastLocationLabel', 'screenShareActive',
+                           'lastSeenAt', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidManagedDevice(incoming(), familyId);
+
+        allow update: if isFamilyMember(familyId) &&
+                         isValidId(deviceId) &&
+                         isValidManagedDevice(incoming(), familyId) &&
+                         incoming().familyId == existing().familyId &&
+                         incoming().ownerUid == existing().ownerUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           (
+                             isFamilyParent(familyId) &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'ownerEmail', 'deviceName', 'deviceRole', 'adminActive',
+                               'lockRequested', 'lockReason', 'dailyScreenLimitMinutes',
+                               'cameraPermGranted', 'micPermGranted', 'checkInRequested',
+                               'deviceOwnerActive', 'lockOnPermissionTamper', 'tamperAlertMessage',
+                               'locationPermGranted', 'lastLocationLabel', 'screenShareActive',
+                               'lastSeenAt', 'updatedAt'
+                             ])
+                           ) ||
+                           (
+                             existing().ownerUid == request.auth.uid &&
+                             incoming().deviceRole == 'CHILD' &&
+                             incoming().dailyScreenLimitMinutes == existing().dailyScreenLimitMinutes &&
+                             incoming().lockOnPermissionTamper == existing().lockOnPermissionTamper &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'ownerEmail', 'deviceName', 'adminActive',
+                               'lockRequested', 'lockReason',
+                               'cameraPermGranted', 'micPermGranted', 'checkInRequested',
+                               'deviceOwnerActive', 'tamperAlertMessage',
+                               'locationPermGranted', 'lastLocationLabel', 'screenShareActive',
+                               'lastSeenAt', 'updatedAt'
+                             ])
+                           )
+                         );
+
+        allow delete: if isFamilyParent(familyId) && isValidId(deviceId);
+      }
+
+      match /events/{eventId} {
+        allow get: if isFamilyParent(familyId) && isValidId(eventId);
+        allow list: if isFamilyParent(familyId);
+
+        allow create: if isFamilyMember(familyId) &&
+                         isValidId(eventId) &&
+                         incoming().keys().hasAll([
+                           'familyId', 'actorUid', 'deviceId', 'deviceName',
+                           'eventType', 'summary', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'familyId', 'actorUid', 'deviceId', 'deviceName',
+                           'eventType', 'summary', 'createdAt'
+                         ]) &&
+                         isValidAuditEvent(incoming(), familyId);
+
+        allow update: if false;
+        allow delete: if isFamilyParent(familyId) && isValidId(eventId);
+      }
+    }
+  }
+}
